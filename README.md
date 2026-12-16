@@ -1,386 +1,515 @@
 # Go Port Forward
 
-高性能跨平台 TCP/UDP/Both 端口转发工具，内置 Web 管理界面。
+跨平台 **TCP / UDP / HTTP / HTTPS** 端口转发网关，内置管理控制台、按规则 WAF、全局访问控制、ACME 自动证书、运行诊断、WSL2 端口导入与跨平台防火墙联动。
 
-A high-performance cross-platform TCP/UDP port forwarder with a built-in Web UI.
+A cross-platform TCP / UDP / HTTP / HTTPS forwarding gateway with an embedded Vue 3 console, per-rule WAF, global access control, ACME certificates, diagnostics, WSL2 import, and cross-platform firewall integration.
 
-## 源码地址 | Source Code
+## 源码与下载
 
-| 平台           | 地址                                           |
-|--------------|----------------------------------------------|
-| 🌐 Github 主站 | https://github.com/shibingli/go-port-forward |
-| 🪞 Gitee 镜像站 | https://gitee.com/shibingli/go-port-forward  |
+| 平台 | 地址 |
+|---|---|
+| GitHub | https://github.com/shibingli/go-port-forward |
+| Gitee 镜像 | https://gitee.com/shibingli/go-port-forward |
+| Releases | https://github.com/shibingli/go-port-forward/releases |
 
-## 下载 | Download
+## 功能特性
 
-[点击下载](https://github.com/shibingli/go-port-forward/releases)
+- **四层与七层转发**：TCP、UDP、TCP + UDP、HTTP、HTTPS；HTTP/HTTPS 基于 `ydx/client` 反向代理，支持 WebSocket 升级原样桥接、SSE 流式响应、上游 HTTPS、Host 保留与 `X-Forwarded-*`；`websocket_enabled`、`sse_enabled`、`header_forwarding` 三个三态开关缺省均为开启；关闭 WebSocket/SSE 时分别返回 426/406，关闭 `header_forwarding` 时清理客户端伪造的转发头。
+- **群组转发与负载均衡**：单条规则可配置多个后端；支持轮询、加权轮询、最少连接、随机、客户端 IP 哈希与 URI 哈希；后端异步健康检查（TCP 或 HTTP 状态）自动下线/恢复；HTTP/HTTPS 可按 Header、URL 查询、User-Agent、路径或路径+查询路由到后端子集；`listen_port=0` 自动分配空闲端口。
+- **按规则 WAF**：基于 `ydx/waf` 的 SecLang 引擎；支持 `block` / `detect` / `off`、内联指令、本地规则文件、排除路径、请求体上限与响应体检测；控制台 `/waf` 页列出全部 HTTP/HTTPS 规则，可按规则启停/切换模式、编辑内联指令并拖放或使用上下按钮排序，保存复用 `PUT /api/v1/rules/{id}`，不新增后端 API。WAF 仍按转发规则独立生效，不是全局共享规则库。
+- **全局访问控制**：按 IP、子网、域名（含 `*.example.com`）、GEO 本地前缀库与正则放行/拦截；按优先级首个命中决定结果。
+- **ACME 自动证书**：HTTPS 规则可通过 Let's Encrypt / 自定义 ACME 目录自动获取与续期（TLS-ALPN-01）；签发前自动使用临时自签名证书，成功后续期热替换。
+- **临时证书替换**：运行中 HTTPS 规则可通过管理 API 注入 PEM 证书与私钥，仅驻留内存，重启即失效，适合 ACME 失败或紧急轮换。
+- **规则生命周期**：创建、更新、启停、删除；启动时自动恢复启用规则；运行期字段不落盘。
+- **流量与诊断**：每规则字节数、活动/累计连接、拒绝连接、丢弃数据包；运行时/GC/协程池/协议分布/热点与错误规则快照；群组后端健康、活动数、连续失败与最近探测错误。
+- **远程主机控制（简化版）**：主机分组与检索；SSH 网页终端（xterm.js + `ydx/websocket`）、VNC 网页客户端（vnc-rs WASM + WebSocket 子协议 `icon-remote-vnc.v1`）、RDP 网页桌面（IronRDP WASM + `/rdp-ws` RDCleanPath）；SSH 主机凭证、管理口令与 ACME 私钥缓存使用 SM4-GCM 加密，SSH 主机密钥与 RDP 证书 TOFU。
+- **WSL2 端口导入**：仅在 Windows 且已安装/启用 WSL2、存在发行版时显示；其它平台隐藏入口并返回 501，不影响核心转发。
+- **跨平台防火墙**：Windows netsh、Linux iptables、macOS pfctl；规则名基于稳定 ID，无 shell 拼接。
+- **系统服务**：Windows Service、Linux systemd、macOS launchd。
+- **单二进制与离线前端**：Vue 3 + Vue Router + Pinia + VueUse + Vite + TypeScript；Tailwind CSS v4；Iconify 本地 Lucide 子集；零运行时 CDN。
+- **安全默认**：管理面默认仅监听 `127.0.0.1`；可选 Basic Auth；Host/Origin 校验；CSP、`X-Content-Type-Options`、`Referrer-Policy`、`Permissions-Policy`；API 请求体限长；错误信封不泄露堆栈；涉密数据 SM4-GCM 落盘。
 
-## 📸 截图 | Screenshots
+## 界面
 
-### 首页 | Dashboard
-![首页](docs/images/首页.png)
+![转发总览](docs/images/首页.png)
 
-### 转发列表 | Rule List
-![转发列表](docs/images/转发列表.png)
+![访问控制](docs/images/访问控制.png)
 
-### 添加转发 | Add Rule
-![添加转发](docs/images/添加转发.png)
+![运行诊断](docs/images/诊断工具.png)
 
-### WSL2 端口导入 | WSL2 Import
-![WSL2导入](docs/images/WSL2导入.png)
+![WAF 管理](docs/images/WAF管理.png)
 
-### 诊断工具 | Diagnostics
-![诊断工具](docs/images/诊断工具.png)
+![WAF 规则编辑](docs/images/WAF规则配置.png)
 
-## ✨ 功能特性 | Features
+![添加转发规则](docs/images/添加转发.png)
 
-- **TCP / UDP / Both** 端口转发，支持同时转发双协议
-  Port forwarding with dual-protocol support
-- **Web 管理界面** — 基于 Alpine.js + Bootstrap 5 的现代化单页应用
-  Built-in Web UI — a modern SPA built with Alpine.js + Bootstrap 5
-- **运行诊断面板** — 实时查看 runtime / goroutine pool / rule health / 热点规则，并支持一键定位异常规则
-  Diagnostics panel — real-time runtime / goroutine pool / rule health / hot rules with one-click navigation to problematic rules
-- **WSL2 端口导入** — 自动发现 WSL2 发行版监听端口并一键导入转发规则
-  WSL2 port import — auto-discover listening ports in WSL2 distros and import forwarding rules in one click
-- **跨平台防火墙管理** — Windows (netsh)、Linux (iptables)、macOS (pfctl) 自动添加/删除防火墙规则
-  Cross-platform firewall management — automatically add/remove firewall rules on Windows (netsh), Linux (iptables), macOS (pfctl)
-- **系统服务支持** — 可注册为 Windows Service / Linux systemd / macOS launchd 后台服务
-  System service support — register as Windows Service / Linux systemd / macOS launchd
-- **高性能并发** — 基于 [ants](https://github.com/panjf2000/ants) 协程池，支持高并发连接
-  High-performance concurrency — powered by [ants](https://github.com/panjf2000/ants) goroutine pool
-- **嵌入式存储** — 使用 [bbolt](https://go.etcd.io/bbolt) 嵌入式 KV 数据库，零依赖部署
-  Embedded storage — [bbolt](https://go.etcd.io/bbolt) KV database, zero-dependency deployment
-- **自动 GC 管理** — 内存阈值触发 + 定时 GC，多种回收策略可选
-  Automatic GC management — memory-threshold-triggered + scheduled GC with multiple strategies
-- **YAML 配置** — 首次运行自动生成默认配置文件
-  YAML configuration — auto-generated default config on first run
+## 快速开始
 
-## 🎯 痛点分析 | Pain Points
+### 依赖
 
-| 痛点 Pain Point | 传统方案 Traditional Approach | Go Port Forward 解决方式 Solution |
-|----------------|---------------------------|-------------------------------|
-| **WSL2 端口不可达** WSL2 ports unreachable | 每次重启后手动执行 `netsh interface portproxy` 命令，IP 地址经常变化 Manually run `netsh interface portproxy` after every reboot; IP changes frequently | 自动发现 WSL2 发行版 IP 与监听端口，一键导入转发规则，重启后自动恢复 Auto-discover WSL2 distro IPs & listening ports, one-click import, auto-restore on restart |
-| **防火墙规则繁琐** Tedious firewall rules | 需要在 Windows/Linux/macOS 上分别记忆 netsh / iptables / pfctl 命令语法 Must memorize netsh / iptables / pfctl syntax for each OS | 跨平台统一 API，创建转发规则时自动添加防火墙放行，删除时自动清理 Unified cross-platform API; auto-add firewall allow on create, auto-clean on delete |
-| **缺少可视化管理** No visual management | SSH 隧道、socat、rinetd 等工具均为命令行操作，难以一目了然查看所有规则状态 SSH tunnels, socat, rinetd are all CLI-only, hard to overview all rules | 内置 Web UI，实时查看规则状态、连接数与流量统计，支持增删改查与一键启停 Built-in Web UI with real-time rule status, connection count & traffic stats, full CRUD & one-click toggle |
-| **进程退出规则丢失** Rules lost on exit | iptables 转发规则或 socat 进程重启后消失，需手写 systemd 脚本保持持久化 iptables rules or socat processes vanish on restart; requires manual systemd scripts | 基于 bbolt 嵌入式数据库持久化所有规则，服务启动时自动恢复所有活跃转发 All rules persisted in bbolt; active forwarders auto-restored on startup |
-| **高并发性能不足** Poor concurrency | socat 每连接 fork 进程，rinetd 单线程阻塞模型，面对大量连接时资源消耗大 socat forks per connection, rinetd is single-threaded blocking | 基于 Go 协程 + ants 协程池，高并发连接下内存占用可控 Go goroutines + ants pool, controlled memory under high concurrency |
-| **部署依赖复杂** Complex deployment | 需要安装 Python/Node.js 运行时或依赖外部数据库 Requires Python/Node.js runtime or external database | 单个二进制文件零依赖部署，内嵌 Web 资源与 KV 存储，开箱即用 Single binary, zero-dependency, embedded Web assets & KV store |
-| **跨平台不统一** Inconsistent cross-platform | 不同工具在 Windows/Linux/macOS 上配置方式完全不同 Different tools have completely different configs on each OS | 同一份代码与配置，三大平台行为一致，支持注册为系统服务 Same code & config across all three platforms, supports system service registration |
+- Go **1.27.5+**
+- 前端构建：Node.js 24+、pnpm 12.21.0+
+- 防火墙管理需要管理员 / root 权限
+- ACME 需要公网 **443** 端口可达，且证书域名 DNS 已指向本机
 
-## 🏗️ 应用场景 | Use Cases
+### 构建
 
-### 1. WSL2 开发环境端口暴露 | WSL2 Dev Environment Port Exposure
+```bash
+# 1. 构建前端（生成 web/dist）
+cd web
+pnpm install --frozen-lockfile
+pnpm run build
+cd ..
 
-在 Windows 上使用 WSL2 进行开发时，WSL2 内部的服务（如 Nginx、MySQL、Redis）默认无法被局域网其他设备访问。Go Port Forward 可自动发现 WSL2 中的监听端口并创建转发规则，让同事的手机或其他电脑直接访问你的开发环境。
-
-When developing with WSL2 on Windows, services inside WSL2 (e.g., Nginx, MySQL, Redis) are not accessible from the LAN by default. Go Port Forward auto-discovers listening ports in WSL2 and creates forwarding rules so that colleagues' phones or other computers can directly access your dev environment.
-
-### 2. 内网服务统一转发网关 | Intranet Unified Forwarding Gateway
-
-在企业内网中，多台服务器上运行着不同端口的服务。通过在一台网关机器上部署 Go Port Forward，可将所有服务端口集中转发和管理，Web UI 提供清晰的规则总览与流量监控。
-
-In an enterprise intranet, multiple servers run services on different ports. By deploying Go Port Forward on a gateway machine, you can centrally forward and manage all service ports, with the Web UI providing a clear rule overview and traffic monitoring.
-
-### 3. 容器 / 虚拟机端口映射 | Container / VM Port Mapping
-
-Docker 容器、VMware/VirtualBox 虚拟机的网络模式（NAT、Host-Only）经常导致端口不可达。使用 Go Port Forward 在宿主机上建立转发规则，无需修改容器或虚拟机网络配置即可对外提供服务。
-
-Docker containers and VMware/VirtualBox VMs with NAT or Host-Only networking often have unreachable ports. Use Go Port Forward on the host to set up forwarding rules without modifying container or VM network configurations.
-
-### 4. 远程调试与测试 | Remote Debugging & Testing
-
-后端开发人员需要将本地运行的 API 服务暴露给前端/测试同事访问。通过 Go Port Forward 将 `127.0.0.1:3000` 转发到 `0.0.0.0:3000`，配合自动防火墙放行，一键完成端口对外开放。
-
-Backend developers need to expose locally running API services to frontend/QA colleagues. Use Go Port Forward to forward `127.0.0.1:3000` to `0.0.0.0:3000` with automatic firewall allow rules — one click to open the port externally.
-
-### 5. UDP 游戏/音视频服务转发 | UDP Game / Audio-Video Forwarding
-
-游戏服务器、VoIP、视频流等场景需要 UDP 转发能力。Go Port Forward 同时支持 TCP 和 UDP 协议转发，并可选择 `both` 模式双协议同时转发，无需部署两套工具。
-
-Game servers, VoIP, and video streaming scenarios require UDP forwarding. Go Port Forward supports both TCP and UDP forwarding, with a `both` mode for dual-protocol forwarding — no need to deploy two separate tools.
-
-### 6. 轻量级生产环境端口网关 | Lightweight Production Port Gateway
-
-在不需要 Nginx/HAProxy 完整反向代理功能的场景下（如纯 TCP 数据库代理、IoT 设备通信网关），Go Port Forward 可作为轻量级的四层端口网关，单二进制部署、资源占用极低。
-
-When full Nginx/HAProxy reverse proxy features are not needed (e.g., pure TCP database proxy, IoT device communication gateway), Go Port Forward serves as a lightweight Layer-4 port gateway with single-binary deployment and minimal resource usage.
-
-## 📦 项目结构 | Project Structure
-
-```
-go-port-forward/
-├── main.go                  # 程序入口 | Entry point
-├── config.yaml              # 配置文件 | Configuration
-├── internal/
-│   ├── config/              # 配置加载 (Viper) | Config loading
-│   ├── firewall/            # 跨平台防火墙管理 | Cross-platform firewall
-│   │   ├── firewall.go      # 接口定义 | Interface
-│   │   ├── firewall_windows.go
-│   │   ├── firewall_linux.go
-│   │   └── firewall_darwin.go
-│   ├── forward/             # 转发核心 | Forwarding core
-│   │   ├── manager.go       # 规则生命周期管理 | Rule lifecycle
-│   │   ├── tcp.go           # TCP 转发器 | TCP forwarder
-│   │   └── udp.go           # UDP 转发器 | UDP forwarder
-│   ├── logger/              # 日志初始化 | Logger init
-│   ├── models/              # 数据模型 | Data models
-│   ├── storage/             # bbolt 持久化 | bbolt persistence
-│   ├── svc/                 # 系统服务封装 | System service wrapper
-│   └── web/                 # Web 服务 + 嵌入式静态资源 | Web server + embedded static
-│       ├── server.go
-│       ├── handlers.go
-│       ├── handlers_wsl.go
-│       └── static/          # 前端资源 (Alpine.js, Bootstrap, HTMX)
-├── pkg/
-│   ├── gc/                  # GC 管理服务 | GC management
-│   ├── pool/                # 协程池封装 (ants) | Goroutine pool
-│   ├── retry/               # 重试机制 | Retry utilities
-│   ├── logger/              # 全局日志桥接 | Global logger bridge
-│   ├── serializer/          # JSON 序列化 (sonic/jsoniter) | JSON serialization
-│   └── os/                  # OS 工具 (WSL 发现等) | OS utilities
-└── data/
-    └── rules.db             # bbolt 数据库文件 | Database file
+# 2. 构建后端（前端已通过 go:embed 嵌入）
+go build -o go-port-forward ./cmd/go-port-forward
 ```
 
-## 🚀 快速开始 | Quick Start
+一键跨平台构建：
 
-### 编译 | Build
-
-项目提供了跨平台构建脚本，支持一键编译所有平台（Windows / Linux / macOS，amd64 / arm64 / arm）并自动打包。
-
-Cross-platform build scripts are provided for one-click compilation of all platforms (Windows / Linux / macOS, amd64 / arm64 / arm) with automatic packaging.
+```powershell
+# Windows PowerShell 7+
+pwsh -File scripts\build.ps1
+pwsh -File scripts\build.ps1 -Target windows
+```
 
 ```bash
 # Linux / macOS
-bash build.sh              # 构建所有平台 | Build all platforms
-bash build.sh windows      # 仅构建 Windows | Build Windows only
-bash build.sh linux        # 仅构建 Linux | Build Linux only
-bash build.sh darwin       # 仅构建 macOS | Build macOS only
+bash scripts/build.sh
+bash scripts/build.sh linux
 ```
 
-```powershell
-# Windows (PowerShell)
-.\build.ps1                # 构建所有平台 | Build all platforms
-.\build.ps1 -Target windows   # 仅构建 Windows | Build Windows only
-.\build.ps1 -Target linux     # 仅构建 Linux | Build Linux only
-.\build.ps1 -Target darwin    # 仅构建 macOS | Build macOS only
-```
+构建脚本会先构建前端，再交叉编译 Windows / Linux / macOS（amd64 / arm64 / arm），产物输出到 `dist/`。每个发布包会完整复制 `configs/` 下的示例文件（含 `config.example.yaml`、`geo.example.json`），并保留根目录 `config.yaml.example` 兼容旧运行说明。脚本说明见 `scripts/README.md`；WASM 升级使用 `scripts/build-remote-wasm.ps1 -Update -Package` 或 `scripts/build-remote-wasm.sh --update --package`。
 
-构建产物输出到 `dist/` 目录，包含可执行文件、配置示例和 SHA256 校验文件。
-
-Build artifacts are output to the `dist/` directory, including executables, config samples, and SHA256 checksum files.
-
-> 也可通过环境变量指定版本号 | You can also specify the version via environment variable: `VERSION=v1.0.0 bash build.sh`
-
-### CI/CD 自动发布 | Automated Release
-
-项目集成了 GitHub Actions，推送符合格式的 tag 后会自动触发全平台构建并创建 GitHub Release。
-
-The project integrates GitHub Actions. Pushing a properly formatted tag automatically triggers cross-platform builds and creates a GitHub Release.
+### 运行
 
 ```bash
-# 正式版本发布 | Stable release
-git tag v1.0.0
-git push origin v1.0.0
-
-# 预发布版本（带后缀自动标记为 Pre-release）| Pre-release (suffix auto-marked as Pre-release)
-git tag v1.0.0-beta.1
-git push origin v1.0.0-beta.1
-```
-
-**触发规则 | Trigger rule:** tag 格式为 `v{major}.{minor}.{patch}` 或 `v{major}.{minor}.{patch}-{suffix}`。
-
-**自动完成 | Automated steps:** 7 个平台产物编译 → 打包归档 → 生成 SHA256 校验 → 创建 Release 并上传。
-7 platform artifacts compiled → archived → SHA256 checksums generated → Release created & uploaded.
-
-### 运行 | Run
-
-```bash
-# 前台运行 | Foreground
 ./go-port-forward
-
-# 指定配置文件 | With custom config
-./go-port-forward -config /path/to/config.yaml
+# 指定配置
+./go-port-forward --config /path/to/config.yaml
+# 查看版本
+./go-port-forward --version
 ```
 
-启动后访问 `http://127.0.0.1:8080` 打开 Web 管理界面。
+首次运行会在可执行文件同目录生成 `config.yaml`。默认访问 `http://127.0.0.1:8080`。
 
-After startup, visit `http://127.0.0.1:8080` to open the Web management UI.
-
-### 系统服务 | System Service
+### 系统服务
 
 ```bash
-# 安装为系统服务 | Install as system service
-./go-port-forward -service install
-
-# 以服务方式运行 | Run as service
-./go-port-forward -service run
-
-# 卸载服务 | Uninstall service
-./go-port-forward -service uninstall
+./go-port-forward --service install
+./go-port-forward --service run
+./go-port-forward --service uninstall
 ```
 
-## ⚙️ 配置 | Configuration
+## 配置
 
-首次运行时会在可执行文件同目录自动生成 `config.yaml`。
-
-A default `config.yaml` is auto-generated in the same directory as the executable on first run.
+完整示例见 `configs/config.example.yaml`。环境变量前缀为 `GPF_`，下划线映射层级，例如 `GPF_WEB_PORT=9090`、`GPF_SECURITY_ENABLED=true`。
 
 ```yaml
 web:
-  host: 127.0.0.1          # Web UI 监听地址 | Listen address
-  port: 8080                # Web UI 端口 | Port
-  # username: admin         # Basic Auth 用户名 (留空禁用) | Username (leave empty to disable)
-  # password: secret        # Basic Auth 密码 | Password
+  host: 127.0.0.1
+  port: 8080
+  username: ""
+  password: ""              # plaintext bootstrap only; migrated to password_enc at startup
+  password_enc: ""          # SM4-GCM encrypted Basic Auth password
+  read_timeout_seconds: 15
+  write_timeout_seconds: 30
+  idle_timeout_seconds: 60
+  max_body_bytes: 1048576
+  # Extra Host header names accepted by the management UI. Loopback names,
+  # local interface addresses, and the bind host are always accepted.
+  # 管理界面额外接受的 Host 头名称。回环名称、本机接口地址与绑定主机始终被接受。
+  allowed_hosts: []
 
 storage:
-  path: data/rules.db       # 数据库路径 | Database path
+  path: data/rules.db
 
 log:
-  level: info               # 日志级别 | Log level: debug | info | warn | error
-  path: logs/app.log        # 日志文件路径 | Log file path
-  max_size_mb: 50           # 单文件最大 MB | Max size per file (MB)
-  max_backups: 5            # 保留备份数 | Max backup count
-  max_age_days: 30          # 保留天数 | Max retention days
-  compress: true            # 压缩归档 | Compress archived logs
+  level: info
+  path: logs/app.log
+  max_size_mb: 50
+  max_backups: 5
+  max_age_days: 30
+  compress: true
+  console: true
 
 forward:
-  buffer_size: 32768        # I/O 缓冲区大小 (bytes) | I/O buffer size
-  dial_timeout: 10          # 出站连接超时 (秒) | Outbound dial timeout (seconds)
-  udp_timeout: 30           # UDP 会话空闲超时 (秒) | UDP session idle timeout (seconds)
-  pool_size: 0              # 协程池大小 (0 = 自动) | Goroutine pool size (0 = auto)
+  buffer_size: 32768
+  dial_timeout_seconds: 10
+  dial_retries: 3
+  tcp_idle_timeout_seconds: 0
+  udp_timeout_seconds: 30
+  max_conns_per_rule: 4096
+  max_conns_total: 8192
+  max_udp_sessions_per_rule: 4096
+  max_udp_sessions_total: 8192
+  udp_workers: 0
+  udp_queue: 4096
+  http_timeout_seconds: 60
+  http_max_body_bytes: 0
+  http_flush_interval_ms: 50
 
 gc:
   enabled: true
-  interval_seconds: 300     # GC 间隔 (秒) | GC interval (seconds)
-  strategy: standard        # GC 策略 | GC strategy: standard | aggressive | conservative
-  memory_threshold_mb: 100  # 内存阈值 (MB) | Memory threshold (MB)
+  interval_seconds: 600
+  strategy: balanced
+  memory_threshold_mb: 64
   enable_monitoring: true
+
+security:
+  enabled: false
+  apply_to_management: false
+  default_action: allow
+  geo_files: []
+  trusted_proxies: []
+  secret_key_file: data/hosts.key
+
+remote:
+  known_hosts_file: ""
+  max_sessions: 32
+  idle_timeout_seconds: 1800
+  dial_timeout_seconds: 10
+  max_message_bytes: 1048576
 ```
 
-## 🩺 运行诊断 | Diagnostics
+### 安全提示
 
-Web UI 右上角或侧边栏提供 **「运行诊断」** 入口，用于快速排查转发规则、资源占用和运行状态问题。
+- 默认只监听回环地址。绑定到 `0.0.0.0` 前请启用 Basic Auth 或访问控制。
+- 所有涉密数据落盘前均使用 `ydx/guomi` **SM4-GCM** 加密：SSH 主机密码/私钥/口令、`web.password`（首次加载自动迁移为 `web.password_enc` 并清除配置文件明文）、ACME 账户与证书私钥缓存。主密钥文件 `security.secret_key_file` 需按 0600/NTFS ACL 保护；丢失后相关密文不可恢复。
+- 管理面校验 `Host`、`Origin` 与 `Sec-Fetch-Site`：默认只接受 `localhost`、本机接口地址、绑定主机与 `web.allowed_hosts`。通过反向代理或自定义 DNS 域名访问时，必须把该域名加入 `web.allowed_hosts`，否则返回 `421 invalid_host`；代理还必须保留原始 `Host`。管理面本身不内置 TLS，跨主机访问请置于 TLS 反向代理之后。
+- `security.apply_to_management=true` 会用同一套访问规则保护管理 UI/API；请先添加允许本机/办公网的规则，避免自锁。
+- GEO 数据完全本地：`geo_files` 指向 JSON 文件，格式为 `{"CN":["1.0.1.0/24"],"US":["203.0.113.0/24"]}`；配置了 GEO 规则但数据缺失时请求失败关闭。
 
-The **Diagnostics** entry is available in the top-right corner or sidebar of the Web UI for quickly troubleshooting forwarding rules, resource usage, and runtime status.
+## 转发规则
 
-### 面板内容 | Panel Contents
+### TCP / UDP / Both
 
-- **Runtime**：goroutines、heap alloc / inuse、GC 次数与暂停时间、线程数量
-  goroutines, heap alloc / inuse, GC count & pause time, thread count
-- **Goroutine Pool**：运行中协程数、空闲数、容量
-  Running goroutines, free count, capacity
-- **Manager / Rule Health**：缓存规则数、活跃 forwarder 数、规则状态分布、总连接数与流量
-  Cached rules, active forwarders, rule status distribution, total connections & traffic
-- **协议统计 Protocol Stats**：分别展示 TCP / UDP 的规则数、活跃 forwarder、流量和连接数
-  TCP / UDP rule count, active forwarders, traffic, and connections
-- **热点规则 Hot Rules**：按活跃连接 / 流量 / 总连接综合排序的 Top 规则
-  Top rules ranked by active connections / traffic / total connections
-- **Top Active / Traffic / Error Rules**：分别按连接数、流量、错误次数拆分的榜单
-  Leaderboards split by connection count, traffic, and error count
-- **错误规则摘要 Error Rule Summary**：显示当前错误信息、错误次数、最近报错时间、最近状态变化时间
-  Current error message, error count, last error time, last status change time
+- `protocol`: `tcp`、`udp`、`both`
+- `listen_addr` / `listen_port`：本地监听
+- `target_addr` / `target_port`：上游目标
+- `add_firewall`：自动添加主机防火墙放行规则
+- 每规则连接/会话上限、TCP 半关闭、UDP 会话空闲淘汰、拨号重试。
 
-### 诊断交互能力 | Interactive Capabilities
+### HTTP / HTTPS
 
-- **自动刷新 Auto-refresh**：诊断弹窗打开后会自动轮询刷新，关闭后停止刷新
-  Auto-polls while the diagnostics modal is open; stops when closed
-- **手动刷新 Manual refresh**：支持按钮即时拉取最新 diagnostics 数据
-  Button to instantly fetch the latest diagnostics data
-- **规则 drill-down Rule drill-down**：点击热点规则或错误规则，可直接定位到规则表并打开对应规则编辑弹窗
-  Click a hot rule or error rule to navigate to the rule table and open its edit modal
-- **仅定位模式 Locate-only mode**：启用后点击诊断规则项只滚动并高亮对应规则，不自动打开编辑弹窗
-  When enabled, clicking a diagnostic rule item only scrolls and highlights the rule without opening the edit modal
-- **快照导出 Snapshot export**：支持 **复制 JSON** 与 **下载 JSON**，方便排障留档或提交 issue
-  Supports **Copy JSON** and **Download JSON** for troubleshooting records or issue attachments
+- `protocol`: `http`、`https`
+- `target_scheme`: `http` 或 `https`（上游协议）
+- `preserve_host`：保留客户端 Host 头
+- `upstream_root_ca_file` / `upstream_server_name`：上游 HTTPS 自定义根 CA / SNI
+- `tls_cert_file` / `tls_key_file`：HTTPS 监听静态证书（ACME 关闭时必填）
+- `websocket_enabled` / `sse_enabled`：分别控制 WebSocket 升级与 `text/event-stream` 流式响应（缺省均为开启）；关闭时分别返回 426/406。
+- `header_forwarding`：是否追加 `X-Forwarded-For/Proto/Host`（缺省开启）；关闭时清理客户端伪造的转发头。
+- 请求转发保留端到端与自定义头，移除 `Connection` 及其列出的逐跳头、`Keep-Alive`、`Proxy-*`、`TE`、`Trailer`、`Transfer-Encoding`、`Upgrade`（WebSocket 握手除外）；响应头同样移除逐跳字段，`Content-Type` 原样转发，MIME 不被重写。
+- WAF 与访问控制对 HTTP/HTTPS 全量生效。
 
-### diagnostics JSON 示例 | diagnostics JSON Example
+### 群组转发与负载均衡
 
-实际返回值会随运行时状态变化，下面是一个精简示例。
+群组规则通过 `backends` 启用，原有单目标 `target_addr` / `target_port` 可省略；`listen_port=0` 会由系统分配空闲端口（`both` 保证 TCP/UDP 同端口）。
 
-The actual response varies with runtime state. Below is a simplified example:
+```json
+{
+  "name": "api-group",
+  "protocol": "http",
+  "listen_port": 0,
+  "backends": [
+    {"address": "10.0.0.11", "port": 8080, "weight": 2, "enabled": true},
+    {"address": "10.0.0.12", "port": 8080, "weight": 1, "enabled": true}
+  ],
+  "load_balance": "weighted_round_robin",
+  "health_check": {
+    "enabled": true,
+    "type": "http",
+    "path": "/healthz",
+    "method": "HEAD",
+    "expected_status": [200],
+    "interval_seconds": 10,
+    "timeout_seconds": 3,
+    "fail_threshold": 3,
+    "rise_threshold": 2
+  },
+  "http_routes": [
+    {
+      "name": "mobile",
+      "priority": 10,
+      "match_type": "user_agent",
+      "match_pattern": "(?i)mobile",
+      "backend_indexes": [0]
+    }
+  ]
+}
+```
+
+- 四层（TCP/UDP/Both）：每次 TCP 连接或 UDP 会话创建时选择后端；TCP `least_conn` 按活动连接、UDP 按活动会话计数。
+- 七层（HTTP/HTTPS）：每个请求选择后端；`uri_hash` 使用请求 URI，`ip_hash` 优先使用访问控制解析后的客户端 IP。
+- 健康检查：调度器每个群组一个协程，探测任务进入 `ydx/pool` 有界 worker 池；失败按指数退避重试，连续失败达到阈值后下线，连续成功达到阈值后恢复。全部后端不可用时返回 HTTP 503（四层直接拒绝）。
+- HTTP 路由按 `priority` 升序、再按数组顺序求值，首个命中的正则决定后端子集；`backend_indexes` 是创建时的便捷字段，服务端会解析为 `backend_ids` 并持久化。路由类型支持 `header`、`query`、`user_agent`、`path`、`path_query`。
+- 群组规则与 ACME、WAF、访问控制、防火墙、统计、诊断同时生效；WAF/访问控制仍作用于整个监听入口。
+- HTTPS 健康检查使用系统信任根校验；自签名后端需使用受信任证书或改用 TCP 探测。
+
+### WAF
+
+```json
+{
+  "waf_enabled": true,
+  "waf_mode": "block",
+  "waf_directives": [
+    "SecRule REQUEST_URI \"@contains /admin\" \"id:200001,phase:1,deny,status:403\""
+  ],
+  "waf_rule_files": ["/etc/go-port-forward/waf/custom.conf"],
+  "waf_exclude_paths": ["/healthz"],
+  "waf_request_body_limit": 8388608,
+  "waf_response_body_access": false
+}
+```
+
+- 未提供自定义规则时使用内置基线（SQLi / XSS / 路径穿越）。
+- `waf_mode=detect` 只记录不拦截；`block` 拦截；`off` 关闭。
+- WAF 引擎构建失败会使规则启动失败，并在规则状态中显示错误。
+- 控制台 `/waf` 页按规则编辑 `waf_enabled`、`waf_mode`、内联指令、规则文件、排除路径、请求体上限与响应体检测；指令支持拖放和上下移动排序。保存调用既有 `PUT /api/v1/rules/{id}`，没有独立的 WAF 规则库 API。
+- WAF 只作用于 HTTP/HTTPS 规则；规则变更会触发对应转发器重启，非 L7 规则不携带这些字段。
+
+### ACME 自动证书
+
+```json
+{
+  "protocol": "https",
+  "listen_port": 443,
+  "acme_enabled": true,
+  "acme_domains": ["example.com", "www.example.com"],
+  "acme_email": "ops@example.com",
+  "acme_directory": "production",
+  "acme_cache_dir": "data/acme/example"
+}
+```
+
+- `acme_directory`: `production`（默认）、`staging` 或自定义 HTTPS ACME Directory URL；Web 表单提供三种选择，自定义 URL 会校验为 HTTPS。ACME 获取在后台进行，首个握手不会被网络等待阻塞，未取得证书时返回静态/自签名证书。
+- `acme_cache_dir` 中的账户与证书私钥使用 SM4-GCM 加密落盘；旧版明文缓存会在首次读取时就地迁移，不改变 ACME 行为。
+- 使用 **TLS-ALPN-01**，需要 443 端口与 DNS 可达；不支持通配符或 IP 证书。
+- 首次签发前使用临时自签名证书；签发成功后热替换，无需重启。
+- `tls_state` 会显示 `static` / `acme` / `self-signed` / `temporary`。
+- 临时证书替换：
+
+```bash
+curl -X PUT http://127.0.0.1:8080/api/v1/rules/<id>/tls \
+  -H 'Content-Type: application/json' \
+  -d '{"cert_pem":"-----BEGIN CERTIFICATE-----\n...","key_pem":"-----BEGIN PRIVATE KEY-----\n..."}'
+
+curl -X DELETE http://127.0.0.1:8080/api/v1/rules/<id>/tls
+```
+
+> 临时证书仅驻留内存、不写入数据库与日志，重启后失效。
+
+## 访问控制
+
+访问规则按 `priority` 升序执行，首个命中决定结果；无命中时使用 `security.default_action`。
+
+| 类型 | 说明 | 示例值 |
+|---|---|---|
+| `ip` | 精确 IP | `203.0.113.7` |
+| `subnet` | CIDR 前缀 | `10.0.0.0/8` |
+| `domain` | 精确域名或 `*.example.com` 子域通配 | `*.example.com` |
+| `geo` | 本地 GEO 数据中的国家代码 | `CN` |
+| `regex` | 对 `ip` / `host` / `path` / `user_agent` / `method` 的 512 字节内正则 | `^/admin` |
+
+示例：
+
+```json
+{
+  "name": "allow office network",
+  "action": "allow",
+  "type": "subnet",
+  "value": "10.10.0.0/16",
+  "priority": 10,
+  "enabled": true
+}
+```
+
+### GEO 数据
+
+- 在 `security.geo_files` 中列出一个或多个 JSON 文件；相对路径按配置文件目录解析。示例见 `configs/geo.example.json`，格式为“两位国家码 → CIDR 数组”：
+
+```json
+{
+  "CN": ["1.0.1.0/24", "2001:db8:100::/48"],
+  "US": ["203.0.113.0/24"]
+}
+```
+
+- 只支持本地文件，不访问在线 GeoIP 服务；文件在进程启动时一次性加载，修改后需重启生效。多个文件按顺序加载，相同 CIDR 以后加载的文件为准。
+- 支持 IPv4/IPv6 CIDR；查询使用最长前缀匹配。非两位国家码、非法 CIDR 会被跳过；若所有文件都没有有效前缀，启动失败（失败关闭），不会静默放行 GEO 规则。
+- 规则库里存在启用的 GEO 规则但当前没有可用 GEO 数据时：规则创建/更新会被拒绝，运行期请求返回 HTTP 503（TCP 拒绝），并在 `/api/v1/access/status` 中显示 `geo_configured=true`、`geo_loaded=false`。
+- GEO 数据准确性、授权与更新频率由部署方负责；建议使用可信商业/开源数据集并纳入配置管理。
+
+> 原始 TCP/UDP 只具备客户端 IP，因此域名/路径类规则只对 HTTP/HTTPS 生效。
+
+## 远程主机控制
+
+![远程主机](docs/images/远程主机.png)
+
+![SSH 终端](docs/images/SSH终端.png)
+
+![VNC 控制台](docs/images/VNC控制台.png)
+
+![RDP 桌面](docs/images/RDP桌面.png)
+
+### 主机与分组
+
+- 主机分组支持创建、更新、删除；分组非空时禁止删除（409）。
+- 主机支持 SSH / RDP / VNC；端口留空按协议默认：SSH 22、RDP 3389、VNC 5900。
+- 主机可通过名称、地址、用户名、描述、标签和分组名检索，也可按 `group_id` 过滤。
+- 仅 **SSH** 持久化凭证（密码、私钥、私钥口令），使用 `ydx/guomi` **SM4-GCM** 加密存储，主密钥来自 `security.secret_key_file`（首次启动自动生成 16 字节密钥，Unix 下文件权限 0600；Windows 依赖 NTFS ACL）。API 只返回 `has_password` / `has_private_key`，绝不返回明文或密文。
+- **RDP/VNC 不持久化密码**：RDP 在浏览器内 IronRDP 客户端输入目标密码；VNC 在 vnc-rs WASM 客户端输入密码。服务端会丢弃这两类协议提交的密码/私钥，只保留用户名。RDP 目标证书使用 TOFU 指纹固定；主密钥文件丢失时远程控制会失败关闭并拒绝静默生成新密钥。
+
+### SSH 网页终端
+
+- 入口：主机列表「连接」→ SSH；后端通过 `ydx/websocket` 升级，`golang.org/x/crypto/ssh` 建立 PTY。
+- 首次连接采用 TOFU：保存主机公钥 SHA-256 指纹；后续指纹不匹配则拒绝连接。用户确认主机重装后可重置指纹。
+- 消息：二进制帧为终端输入/输出；文本 JSON 用于 `resize`、`ready`、`exit`、`error`。
+- 会话受 `remote.max_sessions`、`remote.idle_timeout_seconds`、`remote.max_message_bytes` 限制，进程退出时统一关闭。
+
+### VNC 网页客户端
+
+- 入口：主机列表「连接」→ VNC；前端使用本地 **vnc-rs WASM** 客户端，后端通过 `ydx/websocket` 将二进制帧原样桥接到目标 VNC TCP，WebSocket 子协议为 `icon-remote-vnc.v1`。
+- VNC 密码由用户在页面输入，API 不返回、不写入 URL/日志；RFB 认证在浏览器 WASM 内完成。当前 vnc-rs 客户端使用密码认证。
+- WASM 资产随二进制离线分发，运行期不访问 CDN。
+
+### RDP
+
+- 入口：主机列表「连接」→ 浏览器内 **IronRDP WASM** 桌面；后端 `/api/v1/hosts/{id}/rdp-ws` 实现 RDCleanPath 代理，终止目标 TLS 并把证书链交给浏览器客户端。
+- RDP 密码只在浏览器内使用并发送给目标 RDP 服务，不写入数据库/URL/日志；用户名默认来自主机记录，可在本次连接中修改。首次连接以 TOFU 固定目标 RDP 证书 SHA-256 指纹，后续不匹配失败关闭；可在主机编辑器中重置指纹。
+- WASM 资产随二进制离线分发；旧的 `.rdp` 文件接口保留用于兼容。
+
+> 安全边界：远程主机控制不包含审批、录像、命令策略、OTP 等高级能力；管理面 Basic Auth/访问控制与网络隔离仍是必需的安全边界。VNC/RDP 目标端口需要从本机可达。
+
+## WSL2 端口导入
+
+![WSL2 导入](docs/images/WSL2导入.png)
+
+仅在 Windows 且 WSL2 能力可用时显示导入入口；可查看发行版、监听端口并批量创建转发规则。非 Windows 或未安装 WSL2 时入口隐藏，API 返回 `not_supported`，不影响核心转发。
+
+## REST API
+
+所有接口同时提供 `/api/v1` 与 `/api` 兼容别名。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/rules` | 规则列表 |
+| `POST` | `/api/v1/rules` | 创建规则 |
+| `GET` | `/api/v1/rules/{id}` | 获取规则 |
+| `PUT` | `/api/v1/rules/{id}` | 更新规则 |
+| `DELETE` | `/api/v1/rules/{id}` | 删除规则 |
+| `PUT` | `/api/v1/rules/{id}/toggle` | 启用/禁用 |
+| `PUT` | `/api/v1/rules/{id}/tls` | 安装临时证书 |
+| `DELETE` | `/api/v1/rules/{id}/tls` | 清除临时证书 |
+| `GET` | `/api/v1/dashboard` | 规则 + 聚合统计 |
+| `GET` | `/api/v1/stats` | 全局统计 |
+| `GET` | `/api/v1/diagnostics` | 运行诊断快照 |
+| `GET` | `/api/v1/meta` | 版本/构建信息 |
+| `GET` | `/api/v1/access/rules` | 访问规则列表 |
+| `POST` | `/api/v1/access/rules` | 创建访问规则 |
+| `GET` | `/api/v1/access/rules/{id}` | 获取访问规则 |
+| `PUT` | `/api/v1/access/rules/{id}` | 更新访问规则 |
+| `DELETE` | `/api/v1/access/rules/{id}` | 删除访问规则 |
+| `GET` | `/api/v1/access/status` | 访问控制状态 |
+| `GET` | `/api/v1/host-groups` | 主机分组列表 |
+| `POST` | `/api/v1/host-groups` | 创建主机分组 |
+| `GET` | `/api/v1/host-groups/{id}` | 获取主机分组 |
+| `PUT` | `/api/v1/host-groups/{id}` | 更新主机分组 |
+| `DELETE` | `/api/v1/host-groups/{id}` | 删除空分组 |
+| `GET` | `/api/v1/hosts?q=&group_id=` | 主机列表/检索 |
+| `POST` | `/api/v1/hosts` | 创建主机 |
+| `GET` | `/api/v1/hosts/{id}` | 获取主机 |
+| `PUT` | `/api/v1/hosts/{id}` | 更新主机 |
+| `DELETE` | `/api/v1/hosts/{id}` | 删除主机 |
+| `DELETE` | `/api/v1/hosts/{id}/fingerprint` | 重置 SSH/RDP TOFU 指纹 |
+| `GET` | `/api/v1/hosts/{id}/rdp` | 旧 `.rdp` 文件下载（仅兼容；控制台不使用） |
+| `GET` | `/api/v1/hosts/{id}/rdp-ws` | IronRDP RDCleanPath WebSocket |
+| `GET` | `/api/v1/hosts/{id}/ssh` | SSH WebSocket |
+| `GET` | `/api/v1/hosts/{id}/vnc` | VNC WebSocket |
+| `GET` | `/api/v1/wsl/capability` | WSL2 能力探测 |
+| `GET` | `/api/v1/wsl/distros` | WSL2 发行版 |
+| `GET` | `/api/v1/wsl/ports/{distro}` | 发行版监听端口 |
+| `POST` | `/api/v1/wsl/import` | 批量导入 WSL2 端口 |
+| `GET` | `/healthz` | 进程存活 |
+| `GET` | `/readyz` | 存储就绪 |
+
+WAF 控制台没有独立 API：页面通过 `PUT /api/v1/rules/{id}` 更新 `waf_*` 字段，并复用规则列表读取数据。主机/分组与远程 WebSocket 路由仅在远程主机控制服务可用（主密钥加载成功）时注册；不可用时核心转发继续运行。
+
+响应信封：
 
 ```json
 {
   "success": true,
-  "data": {
-    "timestamp": "2026-03-22T11:11:56+08:00",
-    "runtime": { "goroutines": 12, "heap_alloc_bytes": 1766160 },
-    "pool": { "running": 0, "free": 128, "cap": 128 },
-    "manager": {
-      "cached_rules": 2,
-      "rule_health": { "active": 1, "inactive": 0, "error": 1 },
-      "hot_rules": [
-        { "id": "rule-1", "name": "api-tcp", "total_bytes": 1048576, "active_conns": 3 }
-      ],
-      "top_error_rules": [
-        {
-          "id": "rule-2",
-          "name": "mysql-udp",
-          "error": "dial tcp 127.0.0.1:3306: connectex: connection refused",
-          "error_count": 4,
-          "last_error_at": "2026-03-22T11:10:01+08:00",
-          "last_status_change_at": "2026-03-22T11:10:01+08:00"
-        }
-      ],
-      "errors": []
-    }
-  }
+  "code": "ok",
+  "message": "",
+  "data": {},
+  "request_id": "…",
+  "retryable": false
 }
 ```
 
-常用字段说明 | Common Fields：
+错误码：`invalid_argument`、`not_found`、`conflict`、`not_supported`、`unauthorized`、`forbidden`、`invalid_host`、`storage_corrupt`、`unavailable`、`internal`。管理面 Host/Origin 校验失败返回 `421 invalid_host` 或 `403 forbidden`；访问规则损坏返回 `503 storage_corrupt`；防火墙同步失败返回 `502 unavailable`。
 
-- `runtime`：Go 运行时与 GC 快照 | Go runtime & GC snapshot
-- `pool`：goroutine pool 的运行状态 | Goroutine pool status
-- `manager.hot_rules`：综合热点规则 | Composite hot rules
-- `manager.top_active_rules`：按活跃连接排序的规则榜单 | Rules ranked by active connections
-- `manager.top_traffic_rules`：按总流量排序的规则榜单 | Rules ranked by total traffic
-- `manager.top_error_rules`：按错误次数排序的规则榜单 | Rules ranked by error count
-- `manager.errors`：当前处于错误状态的规则摘要 | Summary of rules currently in error state
+## 运行诊断
 
-### 适用场景 | When to Use
+诊断页提供：
 
-- 规则显示异常但不确定是配置问题、端口占用还是运行时错误
-  A rule shows abnormal status but you're unsure if it's a config issue, port conflict, or runtime error
-- 想快速判断当前瓶颈在连接数、流量还是错误热点
-  You want to quickly identify whether the bottleneck is in connections, traffic, or error hotspots
-- 需要导出一份运行快照给同事、测试或 issue 附件
-  You need to export a runtime snapshot for colleagues, QA, or issue attachments
+- 运行时：协程、堆分配/占用、GC 次数与暂停、系统线程、CPU/内存。
+- UDP Worker 池：运行中、空闲、容量、排队、拒绝。
+- 规则健康与协议分布（TCP / UDP / HTTP / HTTPS）。
+- 热点规则、活跃连接 Top、流量 Top、错误 Top。
+- 错误规则 drill-down、复制/下载 JSON 快照、5 秒自动刷新。
+- 四机 HTTP 转发性能与资源基线见 [性能与资源对比报告](docs/03-验证与确认/性能与资源对比报告.md)。
 
-## 🔌 REST API
+## 项目结构
 
-| 方法 Method | 路径 Path | 描述 Description |
-|----------|---------------------------|----------------|
-| `GET`    | `/api/rules`              | 列出所有转发规则 List all forwarding rules |
-| `POST`   | `/api/rules`              | 创建转发规则 Create a forwarding rule |
-| `GET`    | `/api/rules/{id}`         | 获取单条规则 Get a single rule |
-| `PUT`    | `/api/rules/{id}`         | 更新规则 Update a rule |
-| `DELETE` | `/api/rules/{id}`         | 删除规则 Delete a rule |
-| `PUT`    | `/api/rules/{id}/toggle`  | 启用/禁用规则 Enable/disable a rule |
-| `GET`    | `/api/dashboard`          | 获取规则列表与聚合统计 Get rule list & aggregated stats |
-| `GET`    | `/api/stats`              | 获取全局统计 Get global statistics |
-| `GET`    | `/api/diagnostics`        | 获取运行诊断快照 Get runtime diagnostics snapshot |
-| `GET`    | `/api/wsl/capability`     | 获取 WSL2 能力探测结果 Get WSL2 capability probe result |
-| `GET`    | `/api/wsl/distros`        | 列出 WSL2 发行版 List WSL2 distros |
-| `GET`    | `/api/wsl/ports/{distro}` | 列出发行版监听端口 List distro listening ports |
-| `POST`   | `/api/wsl/import`         | 批量导入 WSL2 端口 Batch import WSL2 ports |
+```text
+cmd/go-port-forward/      # CLI、系统服务、优雅退出
+internal/
+  app/                    # 组合根与生命周期
+  config/                 # ydx/config 分层配置
+  logging/                # ydx/log + 滚动文件
+  models/                 # 领域模型、校验、ULID
+  storage/                # bbolt 规则/访问规则/主机/分组
+  forward/                # TCP/UDP/HTTP(S)、TLS/ACME、连接/会话上限
+  access/                 # 访问规则、GEO 索引、可信代理
+  remote/                 # 主机/分组、SSH/VNC/RDP、凭证加密、WebSocket/RDCleanPath 网关
+  secret/                 # SM4-GCM 密钥盒与主密钥加载
+  firewall/               # Windows/Linux/macOS 防火墙
+  wsl/                    # WSL2 发现与端口导入
+  web/                    # ydx/router API + 内嵌 SPA
+  svc/                    # 系统服务
+  version/                # 版本信息
+web/                      # Vue 3 + Tailwind v4 + Iconify 本地子集
+web/src/features/waf/     # WAF 控制台（WafView / WafRuleDrawer）
+web/remote-wasm/          # IronRDP / vnc-rs WASM 源码与重打包说明
+web/public/vendor/        # 离线 WASM 发布资产与许可证
+scripts/                  # 构建/依赖检查/WASM 脚本，见 scripts/README.md
+docs/                     # 软件工程/CMMI 文档与截图
+api/                      # OpenAPI 契约
+configs/                  # 配置示例（含 geo.example.json）
+```
 
-> 说明：WSL 相关接口仅在 Windows 上可用；在 Linux/macOS 上会返回 `501 Not Implemented`。
-> Note: WSL-related APIs are only available on Windows; on Linux/macOS they return `501 Not Implemented`.
+## 安全基线
 
-> 说明：`/api/diagnostics` 为只读诊断接口，适合接入前端面板、排障脚本或采样快照工具。
-> Note: `/api/diagnostics` is a read-only diagnostic endpoint, suitable for frontend panels, troubleshooting scripts, or snapshot sampling tools.
+- 默认回环监听；Basic Auth 可选且常量时间比较。
+- CSP、`X-Content-Type-Options`、`Referrer-Policy`、`Permissions-Policy`、HSTS（TLS 时）。
+- API 请求体 1 MiB；JSON 拒绝未知字段与多对象。
+- 访问控制、WAF 与 ACME 临时证书均带明确失败关闭语义；防火墙同步失败会返回 `502`，创建规则时回滚，更新/删除会明确报告失败而不是伪报成功。
+- 涉密数据（主机凭证、管理口令、ACME 私钥缓存）SM4-GCM 加密；SSH 主机密钥与 RDP 证书 TOFU；SSH/VNC/RDP 使用 `ydx/websocket`，消息/会话有界；VNC/RDP 密码不落库/日志。
+- 前端运行期零 CDN、零外部图标/字体、零远程 source map；xterm.js 与 IronRDP/vnc-rs WASM 均为本地依赖；`pnpm run verify:offline` 阻断外链。
 
-## 📋 系统要求 | Requirements
+## 变更日志
 
-- **Go** 1.26+
-- **Windows** / **Linux** / **macOS**
-- 防火墙管理需要管理员/root 权限 | Firewall management requires administrator/root privileges
+完整版本历史与 v2.0.0 新功能列表见 [CHANGELOG.md](CHANGELOG.md)。
 
-## 📄 License
+## 许可证
 
-本项目基于 [Apache License 2.0](LICENSE) 许可证开源。
+本项目以 [Apache License 2.0](LICENSE) 开源发布：
 
-Licensed under the [Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0).
+- 任何个人、组织或企业均可免费使用、修改、分发，包括商业使用，无需支付许可费。
+- 再分发或商用引用时，请保留 `LICENSE`、`NOTICE` 与 `THIRD-PARTY-NOTICES.md`，并在产品文档、关于页面或发布说明中声明来源：**Go Port Forward（https://github.com/shibingli/go-port-forward）**。
+- 不得使用本项目名称、作者或贡献者名义为产品或服务背书。
+- 第三方组件的许可证与版权归各自权利人所有，详见 `THIRD-PARTY-NOTICES.md` 与随包许可证文件。
 
+以上为许可说明与来源声明请求，不构成对 Apache License 2.0 所授予权利的额外限制。

@@ -1,0 +1,4 @@
+minimumReleaseAge: 0
+verifyDepsBeforeRun: false
+allowBuilds:
+  esbuild: true

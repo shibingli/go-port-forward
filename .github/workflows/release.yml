@@ -1,4 +1,4 @@
-# release.yml — 当推送 v*.*.* 或 v*.*.*-* 格式的 tag 时，自动构建全平台产物并发布 GitHub Release
+# release.yml — 推送 v*.*.* tag 时构建前端、交叉编译全平台产物并发布 GitHub Release
 name: Build & Release
 
 on:
@@ -11,45 +11,15 @@ permissions:
 
 env:
   APP_NAME: go-port-forward
-  GO_VERSION: "1.26"
+  GO_VERSION: "1.27.5"
+  MODULE: github.com/shibingli/go-port-forward
+  NODE_VERSION: "24.15.0"
+  PNPM_VERSION: "12.21.0"
 
 jobs:
-  build:
-    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+  verify:
+    name: Verify backend
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goos: windows
-            goarch: amd64
-            ext: .exe
-            tags: "base64x sonic"
-          - goos: windows
-            goarch: arm64
-            ext: .exe
-            tags: "go_json"
-          - goos: linux
-            goarch: amd64
-            ext: ""
-            tags: "base64x sonic"
-          - goos: linux
-            goarch: arm64
-            ext: ""
-            tags: "go_json"
-          - goos: linux
-            goarch: arm
-            ext: ""
-            tags: "go_json"
-          - goos: darwin
-            goarch: amd64
-            ext: ""
-            tags: "base64x sonic"
-          - goos: darwin
-            goarch: arm64
-            ext: ""
-            tags: "go_json"
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,10 +28,110 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache: true
 
-      - name: Extract version from tag
+      - name: Format, vet, race tests, and dependency guard
+        run: |
+          test -z "$(gofmt -l .)"
+          go build ./...
+          go vet ./...
+          go test -race ./...
+          bash scripts/check-deps.sh
+          bash -n scripts/build.sh
+          bash -n scripts/build-remote-wasm.sh
+          test -s web/public/vendor/ironrdp/rdp_client_bg.wasm
+          test -s web/public/vendor/vnc/icon_vnc_wasm_bg.wasm
+
+  web:
+    name: Build web assets
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install and build frontend
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run test:unit
+          pnpm run build
+          pnpm run verify:offline
+
+      - name: Upload web dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            ext: .exe
+          - goos: windows
+            goarch: arm64
+            ext: .exe
+          - goos: linux
+            goarch: amd64
+            ext: ""
+          - goos: linux
+            goarch: arm64
+            ext: ""
+          - goos: linux
+            goarch: arm
+            ext: ""
+          - goos: darwin
+            goarch: amd64
+            ext: ""
+          - goos: darwin
+            goarch: arm64
+            ext: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download web dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Extract version
         id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/}"
+          COMMIT="$(echo "${GITHUB_SHA}" | cut -c1-7)"
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "COMMIT=${COMMIT}" >> "$GITHUB_OUTPUT"
 
       - name: Build binary
         env:
@@ -70,17 +140,25 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           VERSION="${{ steps.version.outputs.VERSION }}"
+          COMMIT="${{ steps.version.outputs.COMMIT }}"
           BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-          LDFLAGS="-s -w -X main.version=${VERSION} -X main.buildTime=${BUILD_TIME}"
+          LDFLAGS="-s -w -X ${MODULE}/internal/version.Version=${VERSION} -X ${MODULE}/internal/version.BuildTime=${BUILD_TIME} -X ${MODULE}/internal/version.Commit=${COMMIT}"
           DIR_NAME="${APP_NAME}-${VERSION}-${{ matrix.goos }}-${{ matrix.goarch }}"
           mkdir -p "dist/${DIR_NAME}"
           go build -trimpath \
-            -tags "${{ matrix.tags }}" \
             -ldflags "${LDFLAGS}" \
-            -o "dist/${DIR_NAME}/${APP_NAME}${{ matrix.ext }}" .
-          # 复制配置示例和 LICENSE
-          [ -f config.yaml ] && cp config.yaml "dist/${DIR_NAME}/config.yaml.example"
-          [ -f LICENSE ] && cp LICENSE "dist/${DIR_NAME}/LICENSE"
+            -o "dist/${DIR_NAME}/${APP_NAME}${{ matrix.ext }}" \
+            ./cmd/go-port-forward
+          mkdir -p "dist/${DIR_NAME}/configs"
+          cp -R configs/. "dist/${DIR_NAME}/configs/"
+          cp configs/config.example.yaml "dist/${DIR_NAME}/config.yaml.example"
+          cp LICENSE "dist/${DIR_NAME}/LICENSE"
+          cp NOTICE "dist/${DIR_NAME}/NOTICE"
+          cp THIRD-PARTY-NOTICES.md "dist/${DIR_NAME}/THIRD-PARTY-NOTICES.md"
+          mkdir -p "dist/${DIR_NAME}/licenses"
+          cp web/public/vendor/ironrdp/LICENSE "dist/${DIR_NAME}/licenses/ironrdp-LICENSE"
+          cp web/public/vendor/vnc/LICENSE-MIT "dist/${DIR_NAME}/licenses/vnc-rs-LICENSE-MIT"
+          cp web/public/vendor/vnc/LICENSE-APACHE "dist/${DIR_NAME}/licenses/vnc-rs-LICENSE-APACHE"
 
       - name: Package archive
         run: |
@@ -127,7 +205,6 @@ jobs:
         run: |
           VERSION="${GITHUB_REF#refs/tags/}"
           echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
-          # 判断是否为预发布版本 (含 - 后缀)
           if echo "${VERSION}" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+-.+$'; then
             echo "PRERELEASE=true" >> "$GITHUB_OUTPUT"
           else
@@ -145,4 +222,3 @@ jobs:
             artifacts/*.tar.gz
             artifacts/*.zip
             artifacts/checksums-sha256.txt
-

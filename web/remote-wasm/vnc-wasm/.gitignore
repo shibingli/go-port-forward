@@ -1,0 +1,11 @@
+# Rust/WASM build outputs | Rust/WASM 构建产物
+target/
+pkg/
+*.wasm
+*.wasm.d.ts
+*.js
+*.d.ts
+
+# Keep the resolved dependency lock for reproducible rebuilds.
+# 保留依赖锁文件以保证可重复构建。
+!Cargo.lock

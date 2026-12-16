@@ -3,58 +3,77 @@
 package firewall
 
 import (
-	"fmt"
+	"context"
+	"os/exec"
 	"strconv"
-	"strings"
-
-	pkgexec "go-port-forward/pkg/os/exec"
 )
 
+// linuxFirewall uses iptables.
+// linuxFirewall 使用 iptables。
 type linuxFirewall struct{}
 
-// New returns the Linux firewall manager (uses iptables).
+// New returns the Linux firewall manager.
+// New 返回 Linux 防火墙管理器。
 func New() Manager { return &linuxFirewall{} }
 
-func (l *linuxFirewall) AddRule(r Rule) error {
-	for _, proto := range protocols(r) {
-		args := []string{"-A", "INPUT", "-p", proto,
-			"--dport", strconv.Itoa(r.Port), "-j", "ACCEPT",
-			"-m", "comment", "--comment", RuleName(r)}
-		if out, err := pkgexec.ExecCommand("iptables", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("iptables add: %w — %s", err, strings.TrimSpace(string(out)))
+// AddRule implements Manager.
+// AddRule 实现 Manager。
+func (l *linuxFirewall) AddRule(ctx context.Context, rule Rule) error {
+	for _, protocol := range protocols(rule) {
+		commandCtx, cancel := commandContext(ctx)
+		cmd := exec.CommandContext(commandCtx, "iptables",
+			"-w", "5",
+			"-A", "INPUT",
+			"-p", protocol,
+			"--dport", strconv.Itoa(rule.Port),
+			"-j", "ACCEPT",
+			"-m", "comment", "--comment", RuleName(rule),
+		)
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			return wrapCommandError("iptables", output, err)
 		}
 	}
 	return nil
 }
 
-func (l *linuxFirewall) DeleteRule(r Rule) error {
-	for _, proto := range protocols(r) {
-		args := []string{"-D", "INPUT", "-p", proto,
-			"--dport", strconv.Itoa(r.Port), "-j", "ACCEPT",
-			"-m", "comment", "--comment", RuleName(r)}
-		_ = pkgexec.ExecCommand("iptables", args...).Run() // ignore error if rule not found
+// DeleteRule implements Manager.
+// DeleteRule 实现 Manager。
+func (l *linuxFirewall) DeleteRule(ctx context.Context, rule Rule) error {
+	for _, protocol := range protocols(rule) {
+		commandCtx, cancel := commandContext(ctx)
+		cmd := exec.CommandContext(commandCtx, "iptables",
+			"-w", "5",
+			"-D", "INPUT",
+			"-p", protocol,
+			"--dport", strconv.Itoa(rule.Port),
+			"-j", "ACCEPT",
+			"-m", "comment", "--comment", RuleName(rule),
+		)
+		_, _ = cmd.CombinedOutput()
+		cancel()
 	}
 	return nil
 }
 
-func (l *linuxFirewall) RuleExists(r Rule) (bool, error) {
-	for _, proto := range protocols(r) {
-		args := []string{"-C", "INPUT", "-p", proto,
-			"--dport", strconv.Itoa(r.Port), "-j", "ACCEPT"}
-		if err := pkgexec.ExecCommand("iptables", args...).Run(); err == nil {
+// RuleExists implements Manager.
+// RuleExists 实现 Manager。
+func (l *linuxFirewall) RuleExists(ctx context.Context, rule Rule) (bool, error) {
+	for _, protocol := range protocols(rule) {
+		commandCtx, cancel := commandContext(ctx)
+		cmd := exec.CommandContext(commandCtx, "iptables",
+			"-w", "5",
+			"-C", "INPUT",
+			"-p", protocol,
+			"--dport", strconv.Itoa(rule.Port),
+			"-j", "ACCEPT",
+		)
+		err := cmd.Run()
+		cancel()
+		if err == nil {
 			return true, nil
 		}
 	}
 	return false, nil
-}
-
-func protocols(r Rule) []string {
-	switch r.Protocol {
-	case "tcp":
-		return []string{"tcp"}
-	case "udp":
-		return []string{"udp"}
-	default:
-		return []string{"tcp", "udp"}
-	}
 }

@@ -1,0 +1,27 @@
+[package]
+name = "rdp-client"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# WASM dependencies
+wasm-bindgen = "0.2"
+# Pinned on purpose: the published wasm has to be reproducible, and the build
+# actually runs against a patched local checkout of this revision (see
+# bin/prepare-ironrdp.js and patches/). This line is what a plain
+# `cargo build` without the build script would use.
+ironrdp-web = { git = "https://github.com/Devolutions/IronRDP.git", rev = "d0e18e3693f313e83c769fb37fa991965d2a39d3" }
+web-sys = { version = "0.3", features = ["console"] }
+[profile.release]
+# Optimize aggressively for browser download size. | 为浏览器下载体积做激进优化。
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+incremental = false
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--strip-debug", "--strip-producers", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext", "--enable-mutable-globals", "--enable-reference-types", "--enable-multivalue"]

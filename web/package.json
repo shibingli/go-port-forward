@@ -1,0 +1,45 @@
+{
+  "name": "go-port-forward-web",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/build-icons.mjs && node scripts/verify-i18n.mjs && vite build && node scripts/ensure-gitkeep.mjs && node scripts/verify-offline.mjs",
+    "lint": "eslint .",
+    "typecheck": "vue-tsc --noEmit",
+    "test:unit": "vitest run",
+    "icons:build": "node scripts/build-icons.mjs",
+    "icons:verify": "node scripts/verify-icons.mjs",
+    "verify:offline": "node scripts/verify-offline.mjs",
+    "i18n:verify": "node scripts/verify-i18n.mjs"
+  },
+  "dependencies": {
+    "@iconify/vue": "5.0.6",
+    "@vueuse/core": "13.9.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "pinia": "3.0.4",
+    "vue": "3.5.47",
+    "vue-i18n": "11.5.1",
+    "vue-router": "4.6.5"
+  },
+  "devDependencies": {
+    "@iconify-json/lucide": "1.2.166",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.10.1",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/test-utils": "2.6.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-vue": "10.13.0",
+    "jsdom": "27.0.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "7.3.8",
+    "vitest": "3.2.7",
+    "vue-eslint-parser": "10.2.0",
+    "vue-tsc": "3.4.2"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

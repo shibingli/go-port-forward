@@ -1,4 +1,4 @@
-# release.yml — 当推送 v*.*.* 格式的 tag 时，自动交叉编译全平台产物并上传制品库
+# release.yml — 当推送 main 分支时，自动交叉编译全平台产物并上传制品库
 # Gitee Go Pipeline 配置
 # 制品库需提前在 Gitee Go 控制台创建，唯一标识为 release-artifacts
 name: gitee-go-release
@@ -6,7 +6,7 @@ displayName: 'Build & Release'
 triggers:
   push:
     - matchType: REGEX
-      branch: master
+      branch: main
 commitMessage: ''
 stages:
   - stage:
@@ -14,52 +14,78 @@ stages:
       displayName: '全平台交叉编译'
       failFast: false
       steps:
+        - step: script@1
+          name: build-web
+          displayName: '构建前端资产'
+          inputs:
+            script: |
+              set -e
+              corepack enable
+              corepack prepare pnpm@12.21.0 --activate
+              cd web
+              pnpm install --frozen-lockfile
+              pnpm run lint
+              pnpm run typecheck
+              pnpm run test:unit
+              pnpm run build
+              pnpm run verify:offline
         - step: golangbuild@1
           name: cross-compile
           displayName: '交叉编译全平台产物'
           inputs:
-            golangVersion: 1.26
+            golangVersion: 1.27.5
             goals: |
               set -e
 
               APP_NAME="go-port-forward"
+              MODULE="github.com/shibingli/go-port-forward"
 
-              # 从最新 tag 获取版本号，若无 tag 则使用 dev
-              VERSION=$(git describe --tags --abbrev=0 2>/dev/null || echo "dev")
+              test -z "$(gofmt -l .)"
+              go vet ./...
+              go test ./...
+              bash scripts/check-deps.sh
+
+              VERSION=$(git describe --tags --exact-match 2>/dev/null || echo "dev")
+              COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
               BUILD_TIME=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-              LDFLAGS="-s -w -X main.version=${VERSION} -X main.buildTime=${BUILD_TIME}"
+              LDFLAGS="-s -w -X ${MODULE}/internal/version.Version=${VERSION} -X ${MODULE}/internal/version.BuildTime=${BUILD_TIME} -X ${MODULE}/internal/version.Commit=${COMMIT}"
 
               echo "==> Building ${APP_NAME} ${VERSION} (${BUILD_TIME})"
 
-              # 定义构建目标: GOOS GOARCH TAGS EXT
               TARGETS=(
-                "windows amd64 base64x,sonic .exe"
-                "windows arm64 go_json .exe"
-                "linux   amd64 base64x,sonic "
-                "linux   arm64 go_json "
-                "linux   arm   go_json "
-                "darwin  amd64 base64x,sonic "
-                "darwin  arm64 go_json "
+                "windows amd64 .exe"
+                "windows arm64 .exe"
+                "linux   amd64 "
+                "linux   arm64 "
+                "linux   arm   "
+                "darwin  amd64 "
+                "darwin  arm64 "
               )
 
               mkdir -p output
 
               for target in "${TARGETS[@]}"; do
-                read -r OS ARCH TAGS EXT <<< "$target"
+                read -r OS ARCH EXT <<< "$target"
                 DIR_NAME="${APP_NAME}-${VERSION}-${OS}-${ARCH}"
                 OUT_DIR="output/${DIR_NAME}"
                 mkdir -p "${OUT_DIR}"
 
-                echo "==> Building ${OS}/${ARCH} (tags: ${TAGS})"
+                echo "==> Building ${OS}/${ARCH}"
                 CGO_ENABLED=0 GOOS=${OS} GOARCH=${ARCH} \
                   go build -trimpath \
-                    -tags "${TAGS}" \
                     -ldflags "${LDFLAGS}" \
-                    -o "${OUT_DIR}/${APP_NAME}${EXT}" .
+                    -o "${OUT_DIR}/${APP_NAME}${EXT}" ./cmd/go-port-forward
 
                 # 复制配置示例和 LICENSE
-                [ -f config.yaml ] && cp config.yaml "${OUT_DIR}/config.yaml.example"
+                [ -d configs ] && mkdir -p "${OUT_DIR}/configs" && cp -R configs/. "${OUT_DIR}/configs/"
+                [ -f configs/config.example.yaml ] && cp configs/config.example.yaml "${OUT_DIR}/config.yaml.example"
                 [ -f LICENSE ] && cp LICENSE "${OUT_DIR}/LICENSE"
+                [ -f NOTICE ] && cp NOTICE "${OUT_DIR}/NOTICE"
+                [ -f THIRD-PARTY-NOTICES.md ] && cp THIRD-PARTY-NOTICES.md "${OUT_DIR}/THIRD-PARTY-NOTICES.md"
+                mkdir -p "${OUT_DIR}/licenses"
+                [ -f web/public/vendor/ironrdp/LICENSE ] && cp web/public/vendor/ironrdp/LICENSE "${OUT_DIR}/licenses/ironrdp-LICENSE"
+                [ -f web/public/vendor/vnc/LICENSE-MIT ] && cp web/public/vendor/vnc/LICENSE-MIT "${OUT_DIR}/licenses/vnc-rs-LICENSE-MIT"
+                [ -f web/public/vendor/vnc/LICENSE-APACHE ] && cp web/public/vendor/vnc/LICENSE-APACHE "${OUT_DIR}/licenses/vnc-rs-LICENSE-APACHE"
 
                 # 打包
                 cd output

@@ -432,3 +432,27 @@ cython_debug/
 out
 gen
 /data/
+
+# Go Port Forward build outputs | Go Port Forward 构建产物
+/tmp/
+/.tmp-run/
+/.tmp-auth/
+/.tmp-linux/
+# Local run configuration, databases, keys, and benchmark artifacts | 本地运行配置、数据库、密钥与压测产物
+/.run-cfg/
+/.run-gpf.exe
+/gpf-test.exe
+/*.png
+/dashboard.png
+/security.png
+/diagnostics.png
+/collapsed*.png
+/.playwright-mcp/
+
+# Frontend dependency and build output | 前端依赖与构建产物
+web/node_modules/
+web/dist/
+!web/dist/
+web/dist/*
+!web/dist/.gitkeep
+logs2/

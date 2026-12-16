@@ -1,0 +1,67 @@
+# Go Port Forward configuration example | Go Port Forward 配置示例
+# Environment override prefix: GPF_ (GPF_WEB_PORT -> web.port) | 环境变量覆盖前缀：GPF_
+web:
+  host: 127.0.0.1              # Bind host; keep loopback unless LAN access is intended | 绑定主机；默认仅本机
+  port: 8080                   # HTTP management port | HTTP 管理端口
+  username: ""                 # Basic Auth username; empty disables auth | Basic Auth 用户名；留空禁用
+  password: ""                 # Plaintext bootstrap only; migrated on startup | 仅供首次启动迁移，启动后转为密文
+  password_enc: ""             # SM4-GCM encrypted Basic Auth password | SM4-GCM 加密的 Basic Auth 密码
+  read_timeout_seconds: 15
+  write_timeout_seconds: 30
+  idle_timeout_seconds: 60
+  max_body_bytes: 1048576      # API request body limit (1 MiB) | API 请求体上限
+  # Extra Host names accepted by the UI (reverse proxy or LAN alias);
+  # loopback, local interface IPs, and the bind host are always accepted.
+  # 管理界面额外接受的 Host 名称（反向代理或局域网别名）；
+  # 回环、本机接口 IP 与绑定主机始终被接受。
+  allowed_hosts: []
+
+storage:
+  path: data/rules.db          # bbolt database file | bbolt 数据库文件
+
+log:
+  level: info                  # debug | info | warn | error
+  path: logs/app.log
+  max_size_mb: 50
+  max_backups: 5
+  max_age_days: 30
+  compress: true
+  console: true
+
+forward:
+  buffer_size: 32768           # Per-direction copy buffer | 单向拷贝缓冲
+  dial_timeout_seconds: 10
+  dial_retries: 3
+  tcp_idle_timeout_seconds: 0  # 0 disables idle timeout | 0 表示禁用空闲超时
+  udp_timeout_seconds: 30
+  max_conns_per_rule: 4096
+  max_conns_total: 8192       # Global TCP connection cap | 全局 TCP 连接上限
+  max_udp_sessions_per_rule: 4096
+  max_udp_sessions_total: 8192   # Global UDP session cap | 全局 UDP 会话上限
+  udp_workers: 0               # 0 = derive from GOMAXPROCS | 0 表示按 GOMAXPROCS 推导
+  udp_queue: 4096
+  http_timeout_seconds: 60     # Non-SSE upstream body timeout | 非 SSE 上游正文超时
+  http_max_body_bytes: 0       # 0 = unlimited | 0 表示不限制
+  http_flush_interval_ms: 50
+
+gc:
+  enabled: true
+  interval_seconds: 600
+  strategy: balanced           # gentle | balanced | aggressive | off
+  memory_threshold_mb: 64
+  enable_monitoring: true
+
+security:
+  enabled: false               # Access control for forwarded traffic | 转发流量访问控制
+  apply_to_management: false   # Also guard the management UI/API | 同时保护管理界面
+  default_action: allow        # allow | deny when no rule matches | 无规则命中时的默认动作
+  geo_files: []                # Local JSON files, see configs/geo.example.json | 本地 GEO JSON 文件，示例见 configs/geo.example.json
+  trusted_proxies: []          # CIDRs trusted for X-Forwarded-For | 可信代理 CIDR
+  secret_key_file: data/hosts.key  # SM4 master key for host credentials | 主机凭证 SM4 主密钥
+
+remote:
+  known_hosts_file: ""         # Optional OpenSSH known_hosts file | 可选 known_hosts 文件
+  max_sessions: 32             # Concurrent SSH/VNC sessions | 并发 SSH/VNC 会话
+  idle_timeout_seconds: 1800
+  dial_timeout_seconds: 10
+  max_message_bytes: 1048576

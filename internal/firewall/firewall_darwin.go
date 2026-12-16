@@ -3,67 +3,74 @@
 package firewall
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"strings"
-
-	pkgexec "go-port-forward/pkg/os/exec"
 )
 
-type darwinFirewall struct{}
-
-// New returns the macOS firewall manager (uses pfctl).
-func New() Manager { return &darwinFirewall{} }
-
-// macOS pf anchor used for all managed rules.
+// pfAnchor is the root pf anchor managed by this application.
+// pfAnchor 是本应用管理的 pf 根锚点。
 const pfAnchor = "go-port-forward"
 
-func (d *darwinFirewall) AddRule(r Rule) error {
-	// Build a pf pass rule and load it into the named anchor.
-	for _, proto := range protocols(r) {
-		rule := fmt.Sprintf("pass in proto %s to any port %d\n", proto, r.Port)
-		cmd := pkgexec.ExecCommand("pfctl", "-a", pfAnchor+"/"+ruleSuffix(r, proto), "-f", "-")
-		cmd.Stdin = strings.NewReader(rule)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("pfctl add: %w — %s", err, strings.TrimSpace(string(out)))
+// darwinFirewall uses pfctl anchors.
+// darwinFirewall 使用 pfctl 锚点。
+type darwinFirewall struct{}
+
+// New returns the macOS firewall manager.
+// New 返回 macOS 防火墙管理器。
+func New() Manager { return &darwinFirewall{} }
+
+// AddRule implements Manager.
+// AddRule 实现 Manager。
+func (d *darwinFirewall) AddRule(ctx context.Context, rule Rule) error {
+	for _, protocol := range protocols(rule) {
+		content := fmt.Sprintf("pass in proto %s to any port %d\n", protocol, rule.Port)
+		commandCtx, cancel := commandContext(ctx)
+		cmd := exec.CommandContext(commandCtx, "pfctl", "-a", anchorFor(rule, protocol), "-f", "-")
+		cmd.Stdin = strings.NewReader(content)
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			return wrapCommandError("pfctl", output, err)
 		}
 	}
 	return nil
 }
 
-func (d *darwinFirewall) DeleteRule(r Rule) error {
-	for _, proto := range protocols(r) {
-		anchor := pfAnchor + "/" + ruleSuffix(r, proto)
-		// Flush the sub-anchor (effectively removes the rule)
-		_ = pkgexec.ExecCommand("pfctl", "-a", anchor, "-F", "all").Run()
+// DeleteRule implements Manager.
+// DeleteRule 实现 Manager。
+func (d *darwinFirewall) DeleteRule(ctx context.Context, rule Rule) error {
+	for _, protocol := range protocols(rule) {
+		commandCtx, cancel := commandContext(ctx)
+		cmd := exec.CommandContext(commandCtx, "pfctl", "-a", anchorFor(rule, protocol), "-F", "all")
+		_, _ = cmd.CombinedOutput()
+		cancel()
 	}
 	return nil
 }
 
-func (d *darwinFirewall) RuleExists(r Rule) (bool, error) {
-	proto := "tcp"
-	if r.Protocol == "udp" {
-		proto = "udp"
+// RuleExists implements Manager.
+// RuleExists 实现 Manager。
+func (d *darwinFirewall) RuleExists(ctx context.Context, rule Rule) (bool, error) {
+	for _, protocol := range protocols(rule) {
+		commandCtx, cancel := commandContext(ctx)
+		cmd := exec.CommandContext(commandCtx, "pfctl", "-a", anchorFor(rule, protocol), "-sr")
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			continue
+		}
+		if strings.Contains(string(output), strconv.Itoa(rule.Port)) {
+			return true, nil
+		}
 	}
-	anchor := pfAnchor + "/" + ruleSuffix(r, proto)
-	out, err := pkgexec.ExecCommand("pfctl", "-a", anchor, "-sr").CombinedOutput()
-	if err != nil {
-		return false, nil
-	}
-	return strings.Contains(string(out), strconv.Itoa(r.Port)), nil
+	return false, nil
 }
 
-func ruleSuffix(r Rule, proto string) string {
-	return fmt.Sprintf("%s-%d-%s", r.Name, r.Port, proto)
-}
-
-func protocols(r Rule) []string {
-	switch r.Protocol {
-	case "tcp":
-		return []string{"tcp"}
-	case "udp":
-		return []string{"udp"}
-	default:
-		return []string{"tcp", "udp"}
-	}
+// anchorFor returns a deterministic pf sub-anchor name.
+// anchorFor 返回确定性的 pf 子锚点名称。
+func anchorFor(rule Rule, protocol string) string {
+	return pfAnchor + "/" + sanitizeIdentifier(rule.ID) + "-" + strconv.Itoa(rule.Port) + "-" + protocol
 }

@@ -1,0 +1,130 @@
+# ci.yml — 拉取请求与 main 分支的持续集成门禁
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.27.5"
+  NODE_VERSION: "24.15.0"
+  PNPM_VERSION: "12.21.0"
+
+jobs:
+  backend:
+    name: Backend (format, build, vet, race, guards)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Format, build, vet, race tests, dependency guard
+        run: |
+          test -z "$(gofmt -l .)"
+          go build ./...
+          go vet ./...
+          go test -race ./...
+          bash scripts/check-deps.sh
+
+  web:
+    name: Frontend (lint, types, tests, offline build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install and verify frontend
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run test:unit
+          pnpm run build
+          pnpm run verify:offline
+
+  scripts:
+    name: Scripts (PowerShell/Bash compatibility)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Validate PowerShell syntax and UTF-8 BOM
+        shell: pwsh
+        run: |
+          $failed = $false
+          Get-ChildItem scripts -Filter *.ps1 | ForEach-Object {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              Write-Host "PARSE FAIL: $($_.Name)"
+              $errors | ForEach-Object { Write-Host $_ }
+              $failed = $true
+            }
+            $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+            $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            if (-not $bom) { Write-Host "MISSING BOM: $($_.Name)"; $failed = $true }
+            if ($bom) { Write-Host "OK: $($_.Name)" }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Validate Bash syntax
+        shell: bash
+        run: |
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
+
+      - name: Run dependency guard
+        shell: pwsh
+        run: ./scripts/check-deps.ps1
+
+  wasm-assets:
+    name: WASM assets and licenses
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify offline WASM assets
+        run: |
+          test -s web/public/vendor/ironrdp/rdp_client.js
+          test -s web/public/vendor/ironrdp/rdp_client_bg.wasm
+          test -s web/public/vendor/ironrdp/LICENSE
+          test -s web/public/vendor/vnc/icon_vnc_wasm.js
+          test -s web/public/vendor/vnc/icon_vnc_wasm_bg.wasm
+          test -s web/public/vendor/vnc/LICENSE-MIT
+          test -s web/public/vendor/vnc/LICENSE-APACHE
+          test -s web/remote-wasm/ironrdp-wasm/bin/prepare-ironrdp.js
+          test -s web/remote-wasm/vnc-wasm/vendor/vnc-rs/Cargo.toml
+          bash -n scripts/build-remote-wasm.sh

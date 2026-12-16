@@ -1,52 +1,52 @@
-module go-port-forward
+module github.com/shibingli/go-port-forward
 
-go 1.26
+go 1.27.5
 
 require (
-	github.com/bytedance/sonic v1.15.0
-	github.com/cloudwego/base64x v0.1.6
-	github.com/fxamacker/cbor/v2 v2.9.0
-	github.com/gabriel-vasile/mimetype v1.4.13
-	github.com/goccy/go-json v0.10.6
-	github.com/google/uuid v1.6.0
-	github.com/json-iterator/go v1.1.12
 	github.com/kardianos/service v1.2.4
-	github.com/panjf2000/ants/v2 v2.12.0
-	github.com/shamaton/msgpack/v3 v3.1.0
-	github.com/spf13/afero v1.15.0
-	github.com/spf13/viper v1.21.0
-	github.com/stretchr/testify v1.11.1
-	github.com/valyala/bytebufferpool v1.0.0
-	github.com/vmihailenco/msgpack/v5 v5.4.1
+	github.com/shibingli/ydx/afs v0.1.10
+	github.com/shibingli/ydx/base64 v0.3.0
+	github.com/shibingli/ydx/buffpool v0.1.7
+	github.com/shibingli/ydx/client v0.1.20
+	github.com/shibingli/ydx/config v0.2.3
+	github.com/shibingli/ydx/errs v0.1.7
+	github.com/shibingli/ydx/gc v0.1.9
+	github.com/shibingli/ydx/guomi v0.1.7
+	github.com/shibingli/ydx/json v0.3.2
+	github.com/shibingli/ydx/log v0.1.18
+	github.com/shibingli/ydx/middleware/accesslog v0.1.23
+	github.com/shibingli/ydx/middleware/recovery v0.1.21
+	github.com/shibingli/ydx/middleware/requestid v0.1.21
+	github.com/shibingli/ydx/pool v0.1.5
+	github.com/shibingli/ydx/regexpx v0.1.16
+	github.com/shibingli/ydx/router v0.1.22
+	github.com/shibingli/ydx/sysinfo v0.1.8
+	github.com/shibingli/ydx/waf v0.1.17
+	github.com/shibingli/ydx/websocket v0.1.23
+	github.com/spf13/pflag v1.1.0
 	go.etcd.io/bbolt v1.4.3
-	go.uber.org/zap v1.27.1
-	golang.org/x/sync v0.20.0
-	golang.org/x/sys v0.42.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/sys v0.51.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 )
 
 require (
-	github.com/bytedance/gopkg v0.1.4 // indirect
-	github.com/bytedance/sonic/loader v0.5.0 // indirect
-	github.com/davecgh/go-spew v1.1.1 // indirect
-	github.com/fsnotify/fsnotify v1.9.0 // indirect
+	github.com/corazawaf/libinjection-go v0.3.5 // indirect
+	github.com/emmansun/gmsm v0.45.2 // indirect
+	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
-	github.com/klauspost/cpuid/v2 v2.3.0 // indirect
-	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
-	github.com/modern-go/reflect2 v1.0.2 // indirect
-	github.com/pelletier/go-toml/v2 v2.3.0 // indirect
-	github.com/pmezard/go-difflib v1.0.0 // indirect
+	github.com/klauspost/compress v1.20.4 // indirect
+	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
+	github.com/shibingli/ydx/middleware/reqlog v0.1.20 // indirect
+	github.com/shibingli/ydx/protocol v0.1.8 // indirect
+	github.com/shibingli/ydx/xml v0.3.0 // indirect
+	github.com/spf13/afero v1.15.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
+	github.com/spf13/viper v1.21.0 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
-	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
-	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
-	github.com/x448/float16 v0.8.4 // indirect
-	go.uber.org/multierr v1.11.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.4 // indirect
-	golang.org/x/arch v0.25.0 // indirect
-	golang.org/x/text v0.35.0 // indirect
-	gopkg.in/check.v1 v1.0.0-20190902080502-41f04d3bba15 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
+	github.com/tetratelabs/wazero v1.12.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
